@@ -35,7 +35,7 @@ class TaskSubmittedForReviewNotification extends Notification
             'title' => 'Pengajuan Verifikasi Tugas',
             'message' => "{$this->submittedByName} mengajukan verifikasi untuk tugas \"{$this->task->title}\" ({$this->task->code}).",
             'task_id' => $this->task->id,
-            'url' => route('reviews.show', $this->task),
+            'url' => route('reviews.show', $this->task, false),
         ];
     }
 }

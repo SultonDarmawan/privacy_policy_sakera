@@ -35,7 +35,7 @@ class TaskAssignedNotification extends Notification
             'title' => 'Tugas Baru Ditugaskan',
             'message' => "{$this->assignedByName} menugaskan \"{$this->task->title}\" ({$this->task->code}) kepada Anda.",
             'task_id' => $this->task->id,
-            'url' => route('tasks.show', $this->task),
+            'url' => route('tasks.show', $this->task, false),
         ];
     }
 }

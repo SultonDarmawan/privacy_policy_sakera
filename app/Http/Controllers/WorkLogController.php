@@ -122,9 +122,9 @@ class WorkLogController extends Controller
             'task_id' => $task->id,
             'user_id' => $user->id,
             'log_date' => $data['log_date'],
-            'start_time' => $data['start_time'] ?? null,
-            'end_time' => $data['end_time'] ?? null,
-            'duration_minutes' => $data['duration_minutes'],
+            'start_time' => null,
+            'end_time' => null,
+            'duration_minutes' => (int) ($data['duration_minutes'] ?? 0),
             'output_achieved' => $data['output_achieved'] ?? 0,
             'activity_description' => $data['activity_description'],
             'status_after_log' => $data['status_after_log'],
@@ -132,24 +132,19 @@ class WorkLogController extends Controller
             'solution_plan' => $data['solution_plan'] ?? null,
         ]);
 
-        if ($request->hasFile('attachments')) {
-            $this->attachmentService->storeFiles($workLog, $request->file('attachments'), $user->id);
-        }
+        $statusAfter = TaskStatus::from($data['status_after_log']);
+        $this->progressService->recalculateTask($task, $statusAfter);
+        $this->auditLogService->record('created', $workLog, null, $workLog->only(['task_id', 'log_date', 'status_after_log']));
 
-        if ($request->filled('external_url')) {
-            $this->attachmentService->storeUrl(
-                $workLog,
-                $request->string('external_url')->toString(),
-                $request->input('external_url_title'),
-                $user->id
-            );
+        if ($statusAfter === TaskStatus::PendingReview) {
+            $assignee = $task->assignee;
+            if ($assignee?->supervisor !== null) {
+                $assignee->supervisor->notify(new \App\Notifications\TaskSubmittedForReviewNotification($task, $user->name));
+            }
         }
-
-        $this->progressService->recalculateTask($task, TaskStatus::from($data['status_after_log']));
-        $this->auditLogService->record('created', $workLog, null, $workLog->only(['task_id', 'log_date', 'duration_minutes', 'status_after_log']));
 
         return redirect()->route('tasks.show', $task)
-            ->with('success', 'Log pekerjaan harian berhasil dicatat dan progres tugas telah diperbarui.');
+            ->with('success', 'Update ketercapaian tugas berhasil disimpan.');
     }
 
     public function destroy(WorkLog $workLog): RedirectResponse

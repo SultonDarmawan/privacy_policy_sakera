@@ -15,6 +15,7 @@ class DeadlineReminderNotification extends Notification
     public function __construct(
         private readonly Task $task,
         private readonly bool $isOverdue,
+        private readonly int $daysLeft = 1,
     ) {}
 
     /**
@@ -32,14 +33,26 @@ class DeadlineReminderNotification extends Notification
     {
         $dueStr = $this->task->due_date?->format('d M Y') ?? '-';
 
+        if ($this->isOverdue) {
+            $title = 'Peringatan: Tugas Melewati Tenggat';
+            $message = "Tugas \"{$this->task->title}\" ({$this->task->code}) telah melewati tenggat ({$dueStr}).";
+            $type = 'task_overdue';
+        } elseif ($this->daysLeft === 2) {
+            $title = 'Pengingat Tenggat Tugas (H-2)';
+            $message = "Tugas \"{$this->task->title}\" ({$this->task->code}) akan jatuh tempo 2 hari lagi ({$dueStr}). Ketercapaian: {$this->task->progress_percent}%.";
+            $type = 'task_due_h2';
+        } else {
+            $title = 'Pengingat Tenggat Tugas (H-1)';
+            $message = "Tugas \"{$this->task->title}\" ({$this->task->code}) akan jatuh tempo besok ({$dueStr}). Ketercapaian: {$this->task->progress_percent}%.";
+            $type = 'task_due_h1';
+        }
+
         return [
-            'type' => $this->isOverdue ? 'task_overdue' : 'task_due_soon',
-            'title' => $this->isOverdue ? 'Peringatan: Tugas Melewati Tenggat' : 'Pengingat Tenggat Tugas (H-1)',
-            'message' => $this->isOverdue
-                ? "Tugas \"{$this->task->title}\" ({$this->task->code}) telah melewati tenggat ({$dueStr}). Segera perbarui progres."
-                : "Tugas \"{$this->task->title}\" ({$this->task->code}) akan jatuh tempo besok ({$dueStr}).",
+            'type' => $type,
+            'title' => $title,
+            'message' => $message,
             'task_id' => $this->task->id,
-            'url' => route('tasks.show', $this->task),
+            'url' => route('tasks.show', $this->task, false),
         ];
     }
 }

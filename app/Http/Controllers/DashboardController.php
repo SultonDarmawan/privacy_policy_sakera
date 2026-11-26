@@ -4,124 +4,101 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Enums\TargetStatus;
 use App\Enums\TaskStatus;
-use App\Models\Target;
+use App\Models\DiklatTask;
+use App\Models\LogbookEvent;
 use App\Models\Task;
-use App\Models\WorkLog;
-use App\Services\VarianceAnalysisService;
+use App\Models\TaskDueDateHistory;
+use App\Models\WaSetting;
+use App\Services\LogbookReminderService;
+use App\Services\TaskDeadlineReminderService;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
     public function __construct(
-        private readonly VarianceAnalysisService $varianceService,
+        private readonly TaskDeadlineReminderService $taskReminder,
+        private readonly LogbookReminderService $logbookReminder,
     ) {}
 
     public function index(Request $request): View
     {
-        $user = $request->user();
+        // Trigger automatic H-2 / H-1 reminders when Admin opens Dashboard
+        $this->taskReminder->sendDueReminders();
+        $this->logbookReminder->sendDueReminders();
 
-        $targets = Target::query()
-            ->visibleTo($user)
-            ->where('status', TargetStatus::Active)
-            ->get();
-
-        $allTasks = Task::query()
-            ->visibleTo($user)
-            ->with(['category', 'assignee.unit', 'target'])
-            ->get();
-
-        $activeTargetsCount = $targets->count();
-        $avgTargetAchievement = $targets->isNotEmpty()
-            ? round((float) $targets->avg(fn (Target $t) => $t->achievement_percent), 1)
-            : 0.0;
-
-        $inProgressCount = $allTasks->where('status', TaskStatus::InProgress)->count();
-        $pendingReviewCount = $allTasks->where('status', TaskStatus::PendingReview)->count();
+        $allTasks = Task::query()->with(['pic.unit', 'assignee.unit'])->get();
+        $itTasks = $allTasks->where('department', 'it');
+        $rmTasks = $allTasks->where('department', 'rm');
 
         $today = now()->startOfDay();
-        $dueSoonLimit = now()->addDays(2)->endOfDay();
+        $h2Limit = now()->addDays(2)->endOfDay();
 
-        $dueSoonCount = $allTasks->filter(fn (Task $t) => ! in_array($t->status, [TaskStatus::Completed, TaskStatus::Rejected], true)
+        $dueSoonTasks = $allTasks->filter(fn (Task $t) => ! in_array($t->status, [TaskStatus::Completed, TaskStatus::Rejected], true)
             && $t->due_date !== null
             && $t->due_date->gte($today)
-            && $t->due_date->lte($dueSoonLimit))->count();
+            && $t->due_date->lte($h2Limit))->sortBy('due_date')->values();
 
-        $overdueCount = $allTasks->filter(fn (Task $t) => ! in_array($t->status, [TaskStatus::Completed, TaskStatus::Rejected], true)
+        $overdueTasks = $allTasks->filter(fn (Task $t) => ! in_array($t->status, [TaskStatus::Completed, TaskStatus::Rejected], true)
             && $t->due_date !== null
-            && $t->due_date->lt($today))->count();
+            && $t->due_date->lt($today))->sortBy('due_date')->values();
 
-        $variance = $this->varianceService->analyze($allTasks);
-        $accuracyIndex = $variance['summary']['accuracy_index'];
-
-        // Chart 1: Estimated vs Actual hours by category
-        $categoryChart = [
-            'labels' => $variance['by_category']->pluck('category_name')->values()->all(),
-            'estimated' => $variance['by_category']->pluck('estimated_hours')->values()->all(),
-            'actual' => $variance['by_category']->pluck('actual_hours')->values()->all(),
-        ];
-
-        // Chart 2: 30-day trend of logged hours & completed tasks
-        $startDate = now()->subDays(29)->startOfDay();
-        $workLogs = WorkLog::query()
-            ->visibleTo($user)
-            ->whereDate('log_date', '>=', $startDate)
-            ->get(['log_date', 'duration_minutes']);
-
-        $logsByDate = $workLogs->groupBy(fn (WorkLog $l) => $l->log_date->format('Y-m-d'));
-        $completedByDate = $allTasks
-            ->filter(fn (Task $t) => $t->actual_completed_at !== null && $t->actual_completed_at->gte($startDate))
-            ->groupBy(fn (Task $t) => $t->actual_completed_at->format('Y-m-d'));
-
-        $trendLabels = [];
-        $trendHours = [];
-        $trendCompleted = [];
-
-        for ($i = 29; $i >= 0; $i--) {
-            $d = now()->subDays($i);
-            $key = $d->format('Y-m-d');
-            $trendLabels[] = $d->format('d M');
-            $mins = isset($logsByDate[$key]) ? $logsByDate[$key]->sum('duration_minutes') : 0;
-            $trendHours[] = round($mins / 60, 2);
-            $trendCompleted[] = isset($completedByDate[$key]) ? $completedByDate[$key]->count() : 0;
-        }
-
-        // Priority tasks & upcoming deadlines
-        $priorityTasks = $allTasks
-            ->filter(fn (Task $t) => ! in_array($t->status, [TaskStatus::Completed, TaskStatus::Rejected], true))
-            ->sortBy('due_date')
-            ->take(6)
-            ->values();
-
-        $recentLogs = WorkLog::query()
-            ->visibleTo($user)
-            ->with(['task', 'user'])
-            ->latest('log_date')
-            ->latest('id')
+        $diklatCount = DiklatTask::count();
+        $upcomingLogbook = LogbookEvent::query()
+            ->whereDate('event_date', '>=', $today->toDateString())
+            ->orderBy('event_date')
             ->take(5)
             ->get();
 
+        $recentDueDateHistories = TaskDueDateHistory::query()
+            ->with(['task', 'changer'])
+            ->latest('created_at')
+            ->take(6)
+            ->get();
+
+        $deptChart = [
+            'labels' => ['Tugas IT', 'Tugas RM'],
+            'total' => [$itTasks->count(), $rmTasks->count()],
+            'completed' => [
+                $itTasks->where('status', TaskStatus::Completed)->count(),
+                $rmTasks->where('status', TaskStatus::Completed)->count(),
+            ],
+            'avg_progress' => [
+                $itTasks->isNotEmpty() ? round((float) $itTasks->avg('progress_percent'), 1) : 0,
+                $rmTasks->isNotEmpty() ? round((float) $rmTasks->avg('progress_percent'), 1) : 0,
+            ],
+        ];
+
+        $statusChart = [
+            'labels' => ['Belum Mulai', 'Berjalan', 'Tertunda', 'Selesai'],
+            'counts' => [
+                $allTasks->where('status', TaskStatus::NotStarted)->count(),
+                $allTasks->where('status', TaskStatus::InProgress)->count(),
+                $allTasks->where('status', TaskStatus::OnHold)->count(),
+                $allTasks->where('status', TaskStatus::Completed)->count(),
+            ],
+        ];
+
         return view('dashboard', [
             'kpi' => [
-                'active_targets' => $activeTargetsCount,
-                'avg_target_achievement' => $avgTargetAchievement,
-                'in_progress' => $inProgressCount,
-                'pending_review' => $pendingReviewCount,
-                'due_soon' => $dueSoonCount,
-                'overdue' => $overdueCount,
-                'accuracy_index' => $accuracyIndex,
-                'total_actual_hours' => $variance['summary']['total_actual_hours'],
+                'it_total' => $itTasks->count(),
+                'it_completed' => $itTasks->where('status', TaskStatus::Completed)->count(),
+                'it_avg' => $itTasks->isNotEmpty() ? round((float) $itTasks->avg('progress_percent'), 1) : 0.0,
+                'rm_total' => $rmTasks->count(),
+                'rm_completed' => $rmTasks->where('status', TaskStatus::Completed)->count(),
+                'rm_avg' => $rmTasks->isNotEmpty() ? round((float) $rmTasks->avg('progress_percent'), 1) : 0.0,
+                'diklat_total' => $diklatCount,
+                'due_soon' => $dueSoonTasks->count(),
+                'overdue' => $overdueTasks->count(),
+                'logbook_upcoming' => $upcomingLogbook->count(),
+                'wa_status' => WaSetting::current()->session_status,
             ],
-            'categoryChart' => $categoryChart,
-            'trendChart' => [
-                'labels' => $trendLabels,
-                'hours' => $trendHours,
-                'completed' => $trendCompleted,
-            ],
-            'priorityTasks' => $priorityTasks,
-            'recentLogs' => $recentLogs,
+            'deptChart' => $deptChart,
+            'statusChart' => $statusChart,
+            'urgentTasks' => $overdueTasks->concat($dueSoonTasks)->take(8),
+            'upcomingLogbook' => $upcomingLogbook,
+            'recentDueDateHistories' => $recentDueDateHistories,
         ]);
     }
 }

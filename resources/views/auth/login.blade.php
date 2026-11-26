@@ -45,11 +45,7 @@
     </form>
 
     <div class="mt-6 pt-4 border-t border-slate-100 text-xs text-slate-500">
-        <p class="font-semibold text-slate-700 mb-1.5">Akun Uji Coba (Kata sandi: <code class="px-1 py-0.5 bg-slate-100 rounded text-slate-800">password</code>):</p>
-        <div class="grid grid-cols-1 gap-1">
-            <span>• Admin: <code class="text-teal-700">admin@medtechlog.local</code></span>
-            <span>• Supervisor IT: <code class="text-teal-700">spv.it@medtechlog.local</code></span>
-            <span>• Staf IT: <code class="text-teal-700">staf.it1@medtechlog.local</code></span>
-        </div>
+        <p class="font-semibold text-slate-700 mb-1">Akun Admin:</p>
+        <p>Email: <code class="text-teal-700">admin@medtechlog.local</code> &bull; Sandi: <code class="px-1 py-0.5 bg-slate-100 rounded text-slate-800">password</code></p>
     </div>
 </x-guest-layout>

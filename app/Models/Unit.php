@@ -37,6 +37,11 @@ class Unit extends Model
         return $this->hasMany(User::class);
     }
 
+    public function pics(): HasMany
+    {
+        return $this->hasMany(Pic::class);
+    }
+
     public function targets(): HasMany
     {
         return $this->hasMany(Target::class);

@@ -47,17 +47,7 @@ class TaskPolicy
 
     public function delete(User $user, Task $task): bool
     {
-        if ($user->isAdmin()) {
-            return true;
-        }
-
-        if ($user->isSupervisor()) {
-            $visibleIds = $user->visibleUserIds() ?? [];
-
-            return in_array($task->assigned_to, $visibleIds, true);
-        }
-
-        return $task->created_by === $user->id && $task->assigned_to === $user->id;
+        return $user->isAdmin();
     }
 
     public function review(User $user, Task $task): bool

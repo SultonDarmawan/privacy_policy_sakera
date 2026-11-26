@@ -16,7 +16,7 @@ class UnitController extends Controller
     public function index(Request $request): View
     {
         $units = Unit::query()
-            ->withCount(['users', 'targets'])
+            ->withCount('pics')
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', '%' . $request->string('search') . '%')->orWhere('code', 'like', '%' . $request->string('search') . '%'))
             ->orderBy('name')
             ->paginate(15)

@@ -2,20 +2,17 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\AttachmentController;
-use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DiklatTaskController;
+use App\Http\Controllers\LogbookController;
+use App\Http\Controllers\Master\PicController;
+use App\Http\Controllers\Master\ProfessionController;
 use App\Http\Controllers\Master\UnitController;
-use App\Http\Controllers\Master\UserController;
-use App\Http\Controllers\Master\WorkCategoryController;
-use App\Http\Controllers\Master\WorkPeriodController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
-use App\Http\Controllers\ReviewController;
-use App\Http\Controllers\TargetController;
 use App\Http\Controllers\TaskController;
-use App\Http\Controllers\VarianceController;
+use App\Http\Controllers\WaManagerController;
 use App\Http\Controllers\WorkLogController;
 use Illuminate\Support\Facades\Route;
 
@@ -28,52 +25,55 @@ Route::get('/', function () {
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    // Targets
-    Route::resource('targets', TargetController::class);
-
-    // Tasks & Submit Review
+    // 3 Menu Tugas Terpisah: Tugas IT, Tugas RM, Tugas Diklat
+    Route::get('/tasks/it', [TaskController::class, 'index'])->defaults('department', 'it')->name('tasks.it');
+    Route::get('/tasks/rm', [TaskController::class, 'index'])->defaults('department', 'rm')->name('tasks.rm');
     Route::resource('tasks', TaskController::class);
-    Route::post('/tasks/{task}/submit-review', [TaskController::class, 'submitReview'])->name('tasks.submit-review');
+    Route::post('/tasks/{task}/due-date', [TaskController::class, 'updateDueDate'])->name('tasks.update-due-date');
 
-    // Work Logs
+    // Tugas Diklat & Google Drive Settings
+    Route::get('/diklat', [DiklatTaskController::class, 'index'])->name('diklat.index');
+    Route::post('/diklat', [DiklatTaskController::class, 'store'])->name('diklat.store');
+    Route::put('/diklat/{diklatTask}', [DiklatTaskController::class, 'update'])->name('diklat.update');
+    Route::delete('/diklat/{diklatTask}', [DiklatTaskController::class, 'destroy'])->name('diklat.destroy');
+    Route::post('/diklat/drive-settings', [DiklatTaskController::class, 'saveDriveSettings'])->name('diklat.drive-settings');
+    Route::post('/diklat/drive-test', [DiklatTaskController::class, 'testDriveConnection'])->name('diklat.drive-test');
+
+    // Update Ketercapaian (Work Logs)
     Route::resource('work-logs', WorkLogController::class)->only(['index', 'create', 'store', 'destroy']);
 
-    // Attachments
-    Route::delete('/attachments/{attachment}', [AttachmentController::class, 'destroy'])->name('attachments.destroy');
+    // Logbook Acara (Kalender)
+    Route::get('/logbook', [LogbookController::class, 'index'])->name('logbook.index');
+    Route::post('/logbook', [LogbookController::class, 'store'])->name('logbook.store');
+    Route::put('/logbook/{logbookEvent}', [LogbookController::class, 'update'])->name('logbook.update');
+    Route::delete('/logbook/{logbookEvent}', [LogbookController::class, 'destroy'])->name('logbook.destroy');
 
-    // Verification / Review Queue (Admin & Supervisor)
-    Route::middleware('role:admin,supervisor')->group(function (): void {
-        Route::get('/reviews', [ReviewController::class, 'index'])->name('reviews.index');
-        Route::get('/reviews/{task}', [ReviewController::class, 'show'])->name('reviews.show');
-        Route::post('/reviews/{task}', [ReviewController::class, 'store'])->name('reviews.store');
-    });
+    // WA Manager
+    Route::get('/wa-manager', [WaManagerController::class, 'index'])->name('wa-manager.index');
+    Route::post('/wa-manager/settings', [WaManagerController::class, 'updateSettings'])->name('wa-manager.settings');
+    Route::post('/wa-manager/send-test', [WaManagerController::class, 'sendTest'])->name('wa-manager.send-test');
+    Route::post('/wa-manager/run-reminders', [WaManagerController::class, 'runRemindersNow'])->name('wa-manager.run-reminders');
+    Route::post('/wa-manager/retry/{waMessage}', [WaManagerController::class, 'retryMessage'])->name('wa-manager.retry');
 
-    // Variance Analysis
-    Route::get('/variance', [VarianceController::class, 'index'])->name('variance.index');
-
-    // Reports & Exports
+    // Analisis & Laporan
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/export-pdf', [ReportController::class, 'exportPdf'])->name('reports.export-pdf');
     Route::get('/reports/export-excel', [ReportController::class, 'exportExcel'])->name('reports.export-excel');
 
-    // Notifications
+    // Notifikasi
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
 
-    // Admin-only Master Data & Audit Logs
-    Route::middleware('role:admin')->group(function (): void {
-        Route::prefix('master')->name('master.')->group(function (): void {
-            Route::resource('units', UnitController::class)->only(['index', 'store', 'update', 'destroy']);
-            Route::resource('categories', WorkCategoryController::class)->only(['index', 'store', 'update', 'destroy']);
-            Route::resource('periods', WorkPeriodController::class)->only(['index', 'store', 'update', 'destroy']);
-            Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);
-        });
-
-        Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+    // Master Data (Unit PIC, PIC, Unit Diklat, Profesi)
+    Route::prefix('master')->name('master.')->group(function (): void {
+        Route::resource('units', UnitController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('pics', PicController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('diklat-units', \App\Http\Controllers\Master\DiklatUnitController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('professions', ProfessionController::class)->only(['index', 'store', 'update', 'destroy']);
     });
 
-    // Breeze Profile
+    // Profile
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');

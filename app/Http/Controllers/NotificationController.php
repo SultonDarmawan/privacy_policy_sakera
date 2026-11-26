@@ -29,8 +29,11 @@ class NotificationController extends Controller
         $notification->markAsRead();
 
         $url = $notification->data['url'] ?? null;
-        if ($url) {
-            return redirect($url);
+        if (is_string($url) && $url !== '') {
+            $path = parse_url($url, PHP_URL_PATH) ?: $url;
+            $query = parse_url($url, PHP_URL_QUERY);
+
+            return redirect($path . ($query ? '?' . $query : ''));
         }
 
         return back()->with('success', 'Notifikasi ditandai sudah dibaca.');

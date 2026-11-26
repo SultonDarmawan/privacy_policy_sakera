@@ -1,9 +1,9 @@
 <x-app-layout>
-    <x-slot name="title">Master Unit / Divisi</x-slot>
+    <x-slot name="title">Master Unit PIC</x-slot>
     <x-slot name="header">
         <div>
-            <h1 class="text-lg font-bold text-slate-900">Master Data: Unit / Divisi</h1>
-            <p class="text-xs text-slate-500">Kelola struktur unit dan divisi tim internal MedTechLog</p>
+            <h1 class="text-lg font-bold text-slate-900">Master Data: Unit PIC</h1>
+            <p class="text-xs text-slate-500">Daftar unit khusus untuk Master PIC (Tugas IT &amp; Tugas RM)</p>
         </div>
     </x-slot>
 
@@ -39,9 +39,8 @@
                 <table class="min-w-full divide-y divide-slate-100 text-sm">
                     <thead class="bg-slate-50 text-xs text-slate-500 uppercase">
                         <tr>
-                            <th class="px-4 py-3 text-left">Kode & Nama</th>
-                            <th class="px-4 py-3 text-center">Anggota</th>
-                            <th class="px-4 py-3 text-center">Target</th>
+                            <th class="px-4 py-3 text-left">Kode &amp; Nama</th>
+                            <th class="px-4 py-3 text-center">Anggota (PIC)</th>
                             <th class="px-4 py-3 text-left">Status</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
                         </tr>
@@ -54,8 +53,7 @@
                                     <p class="font-semibold text-slate-900">{{ $unit->name }}</p>
                                     <p class="text-xs text-slate-500">{{ $unit->description }}</p>
                                 </td>
-                                <td class="px-4 py-3 text-center text-xs font-semibold">{{ $unit->users_count }}</td>
-                                <td class="px-4 py-3 text-center text-xs font-semibold">{{ $unit->targets_count }}</td>
+                                <td class="px-4 py-3 text-center text-xs font-semibold">{{ $unit->pics_count }}</td>
                                 <td class="px-4 py-3">
                                     <span class="px-2 py-0.5 text-xs rounded-full border {{ $unit->is_active ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' }}">
                                         {{ $unit->is_active ? 'Aktif' : 'Nonaktif' }}

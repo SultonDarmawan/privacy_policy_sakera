@@ -70,68 +70,44 @@ class ReportExportService
 
         $headers = [
             'Kode Tugas',
-            'Judul Pekerjaan',
-            'Target Terkait',
+            'Judul Tugas',
             'Unit / Divisi',
-            'Kategori',
-            'Pelaksana',
-            'Jenis',
-            'Prioritas',
+            'PIC (Pelaksana)',
+            'Tanggal Mulai',
+            'Tenggat',
+            'Target',
+            'Tercapai',
+            'Ketercapaian (%)',
             'Status',
             'Kesehatan Jadwal',
-            'Tgl Mulai',
-            'Tenggat',
-            'Estimasi (Jam)',
-            'Aktual (Jam)',
-            'Varians (Jam)',
-            'Target Output',
-            'Aktual Output',
-            'Satuan',
-            'Progres (%)',
         ];
 
         $writer->addRow(Row::fromValuesWithStyle($headers, $headerStyle));
 
         foreach ($tasks as $task) {
-            $estHours = (float) $task->estimated_hours;
-            $actHours = (float) $task->actual_hours;
-
             $writer->addRow(Row::fromValuesWithStyle([
                 $task->code,
                 $task->title,
-                $task->target?->title ?? 'Tugas Insidental',
-                $task->assignee?->unit?->name ?? '-',
-                $task->category?->name ?? '-',
-                $task->assignee?->name ?? '-',
-                $task->is_incidental ? 'Insidental' : 'Terencana',
-                $task->priority->label(),
-                $task->status->label(),
-                $task->schedule_health['label'],
+                $task->display_unit_name,
+                $task->display_pic_name,
                 $task->estimated_start_date?->format('Y-m-d') ?? '-',
                 $task->due_date?->format('Y-m-d') ?? '-',
-                $estHours,
-                $actHours,
-                round($actHours - $estHours, 2),
-                (float) $task->estimated_output,
-                (float) $task->actual_output,
-                $task->output_unit ?? '-',
+                (int) $task->estimated_output,
+                (int) $task->actual_output,
                 $task->progress_percent,
+                $task->status->label(),
+                $task->schedule_health['label'],
             ], $bodyStyle));
         }
 
-        $totalEst = round((float) $tasks->sum('estimated_hours'), 2);
-        $totalAct = round((float) $tasks->sum('actual_hours'), 2);
         $avgProg = $tasks->isNotEmpty() ? round((float) $tasks->avg('progress_percent'), 1) : 0.0;
 
         $writer->addRow(Row::fromValuesWithStyle([
             'TOTAL',
             $tasks->count() . ' Tugas',
-            '', '', '', '', '', '', '', '', '', '',
-            $totalEst,
-            $totalAct,
-            round($totalAct - $totalEst, 2),
-            '', '', '',
+            '', '', '', '', '', '',
             $avgProg,
+            '', '',
         ], $totalStyle));
 
         $writer->close();

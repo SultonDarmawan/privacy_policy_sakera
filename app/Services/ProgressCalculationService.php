@@ -28,17 +28,13 @@ class ProgressCalculationService
 
         $status = $explicitStatus ?? $task->status;
 
-        $estimatedOutput = (float) $task->estimated_output;
-        if ($status === TaskStatus::Completed) {
+        $estimatedOutput = (float) $task->estimated_output > 0 ? (float) $task->estimated_output : 100.0;
+        $progress = (int) min(100, round(($totalOutput / $estimatedOutput) * 100));
+
+        // Auto-complete immediately when reaching 100% (no verification required)
+        if ($progress >= 100 || $status === TaskStatus::Completed) {
             $progress = 100;
-        } elseif ($estimatedOutput > 0) {
-            $progress = (int) min(100, round(($totalOutput / $estimatedOutput) * 100));
-            if ($status === TaskStatus::PendingReview && $progress < 95) {
-                $progress = 95;
-            }
-        } else {
-            $estHours = (float) $task->estimated_hours;
-            $progress = $estHours > 0 ? (int) min(95, round(($actualHours / $estHours) * 100)) : 0;
+            $status = TaskStatus::Completed;
         }
 
         $completedAt = $task->actual_completed_at;

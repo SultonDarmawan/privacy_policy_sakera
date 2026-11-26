@@ -40,7 +40,7 @@ class TaskReviewedNotification extends Notification
             'title' => 'Hasil Verifikasi: ' . $this->decision->label(),
             'message' => "{$this->reviewerName} memberikan status {$this->decision->label()} pada tugas \"{$this->task->title}\" ({$this->task->code}).{$suffix}",
             'task_id' => $this->task->id,
-            'url' => route('tasks.show', $this->task),
+            'url' => route('tasks.show', $this->task, false),
         ];
     }
 }

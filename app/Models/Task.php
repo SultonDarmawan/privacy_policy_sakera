@@ -23,10 +23,12 @@ class Task extends Model
      */
     protected $fillable = [
         'code',
+        'department',
         'target_id',
         'parent_task_id',
         'work_category_id',
         'assigned_to',
+        'pic_id',
         'created_by',
         'title',
         'description',
@@ -41,6 +43,8 @@ class Task extends Model
         'actual_hours',
         'actual_output',
         'actual_completed_at',
+        'reminded_h2_at',
+        'reminded_h1_at',
         'progress_percent',
         'priority',
         'status',
@@ -62,6 +66,8 @@ class Task extends Model
             'actual_hours' => 'decimal:2',
             'actual_output' => 'decimal:2',
             'actual_completed_at' => 'datetime',
+            'reminded_h2_at' => 'datetime',
+            'reminded_h1_at' => 'datetime',
             'progress_percent' => 'integer',
             'priority' => PriorityLevel::class,
             'status' => TaskStatus::class,
@@ -112,6 +118,31 @@ class Task extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    public function pic(): BelongsTo
+    {
+        return $this->belongsTo(Pic::class);
+    }
+
+    public function dueDateHistories(): HasMany
+    {
+        return $this->hasMany(TaskDueDateHistory::class)->orderByDesc('created_at')->orderByDesc('id');
+    }
+
+    public function getDisplayPicNameAttribute(): string
+    {
+        return $this->pic?->name ?? $this->assignee?->name ?? '-';
+    }
+
+    public function getDisplayUnitNameAttribute(): string
+    {
+        return $this->pic?->unit?->name ?? $this->assignee?->unit?->name ?? '-';
+    }
+
+    public function getDepartmentLabelAttribute(): string
+    {
+        return $this->department === 'rm' ? 'Tugas RM' : 'Tugas IT';
     }
 
     public function creator(): BelongsTo

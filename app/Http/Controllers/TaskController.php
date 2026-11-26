@@ -8,15 +8,13 @@ use App\Enums\ComplexityLevel;
 use App\Enums\PriorityLevel;
 use App\Enums\TaskStatus;
 use App\Http\Requests\StoreTaskRequest;
-use App\Models\Target;
+use App\Models\Pic;
 use App\Models\Task;
-use App\Models\User;
+use App\Models\TaskDueDateHistory;
 use App\Models\WorkCategory;
-use App\Notifications\TaskAssignedNotification;
-use App\Notifications\TaskSubmittedForReviewNotification;
-use App\Services\AttachmentService;
 use App\Services\AuditLogService;
 use App\Services\ProgressCalculationService;
+use App\Services\TaskDeadlineReminderService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -25,17 +23,26 @@ class TaskController extends Controller
 {
     public function __construct(
         private readonly ProgressCalculationService $progressService,
-        private readonly AttachmentService $attachmentService,
         private readonly AuditLogService $auditLogService,
+        private readonly TaskDeadlineReminderService $deadlineReminderService,
     ) {}
 
-    public function index(Request $request): View
+    public function index(Request $request, ?string $department = null): View
     {
-        $user = $request->user();
+        $this->deadlineReminderService->sendDueReminders();
+
+        $dept = $department ?? $request->string('department')->toString();
+        if (! in_array($dept, ['it', 'rm'], true)) {
+            $dept = null;
+        }
 
         $query = Task::query()
-            ->visibleTo($user)
-            ->with(['target', 'category', 'assignee.unit', 'parentTask']);
+            ->with(['pic.unit', 'assignee.unit'])
+            ->withCount('dueDateHistories');
+
+        if ($dept !== null) {
+            $query->where('department', $dept);
+        }
 
         if ($request->filled('search')) {
             $s = $request->string('search')->toString();
@@ -46,20 +53,8 @@ class TaskController extends Controller
             $query->where('status', $request->string('status')->toString());
         }
 
-        if ($request->filled('priority')) {
-            $query->where('priority', $request->string('priority')->toString());
-        }
-
-        if ($request->filled('assigned_to')) {
-            $query->where('assigned_to', $request->integer('assigned_to'));
-        }
-
-        if ($request->filled('work_category_id')) {
-            $query->where('work_category_id', $request->integer('work_category_id'));
-        }
-
-        if ($request->filled('incidental')) {
-            $query->where('is_incidental', $request->string('incidental')->toString() === '1');
+        if ($request->filled('pic_id')) {
+            $query->where('pic_id', $request->integer('pic_id'));
         }
 
         if ($request->filled('health')) {
@@ -83,115 +78,79 @@ class TaskController extends Controller
 
         $tasks = $query->orderBy('due_date')->paginate(15)->withQueryString();
 
-        $assigneesQuery = User::where('is_active', true)->orderBy('name');
-        if (! $user->isAdmin()) {
-            $assigneesQuery->whereIn('id', $user->visibleUserIds() ?? []);
-        }
-
         return view('tasks.index', [
             'tasks' => $tasks,
-            'assignees' => $assigneesQuery->get(),
-            'categories' => WorkCategory::active()->orderBy('name')->get(),
-            'statuses' => TaskStatus::options(),
+            'department' => $dept,
+            'pics' => $this->picsForDepartment($dept),
+            'statuses' => [
+                TaskStatus::NotStarted->value => TaskStatus::NotStarted->label(),
+                TaskStatus::InProgress->value => TaskStatus::InProgress->label(),
+                TaskStatus::OnHold->value => TaskStatus::OnHold->label(),
+                TaskStatus::Completed->value => TaskStatus::Completed->label(),
+            ],
             'priorities' => PriorityLevel::options(),
         ]);
     }
 
     public function create(Request $request): View
     {
-        $this->authorize('create', Task::class);
-
-        $user = $request->user();
-        $assigneesQuery = User::where('is_active', true)->orderBy('name');
-        if ($user->isStaff()) {
-            $assigneesQuery->where('id', $user->id);
-        } elseif ($user->isSupervisor()) {
-            $assigneesQuery->whereIn('id', $user->visibleUserIds() ?? []);
+        $dept = $request->string('department')->toString();
+        if (! in_array($dept, ['it', 'rm'], true)) {
+            $dept = 'it';
         }
 
         return view('tasks.create', [
-            'targets' => Target::visibleTo($user)->orderByDesc('id')->get(),
-            'parentTasks' => Task::visibleTo($user)->whereNull('parent_task_id')->orderByDesc('id')->get(),
-            'categories' => WorkCategory::active()->orderBy('name')->get(),
-            'assignees' => $assigneesQuery->get(),
-            'complexities' => ComplexityLevel::options(),
+            'department' => $dept,
+            'pics' => $this->picsForDepartment($dept),
             'priorities' => PriorityLevel::options(),
-            'statuses' => TaskStatus::options(),
-            'defaultTargetId' => $request->integer('target_id') ?: null,
         ]);
     }
 
     public function store(StoreTaskRequest $request): RedirectResponse
     {
-        $this->authorize('create', Task::class);
-
         $data = $request->validated();
-        $isIncidental = $request->boolean('is_incidental');
+        $dept = in_array($data['department'] ?? '', ['it', 'rm'], true) ? $data['department'] : 'it';
 
-        if ($request->user()->isStaff()) {
-            $data['assigned_to'] = $request->user()->id;
-        }
+        $defaultCategoryId = $data['work_category_id']
+            ?? WorkCategory::query()->value('id')
+            ?? WorkCategory::create(['code' => 'UMUM', 'name' => 'Umum', 'color' => '#0F766E', 'is_active' => true])->id;
 
         $task = Task::create([
-            'target_id' => $isIncidental ? null : ($data['target_id'] ?? null),
-            'parent_task_id' => $data['parent_task_id'] ?? null,
-            'work_category_id' => $data['work_category_id'],
-            'assigned_to' => $data['assigned_to'],
+            'department' => $dept,
+            'target_id' => $data['target_id'] ?? null,
+            'parent_task_id' => null,
+            'work_category_id' => $defaultCategoryId,
+            'assigned_to' => $data['assigned_to'] ?? $request->user()->id,
+            'pic_id' => $data['pic_id'] ?? null,
             'created_by' => $request->user()->id,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
-            'is_incidental' => $isIncidental,
-            'estimated_hours' => $data['estimated_hours'],
+            'is_incidental' => false,
+            'estimated_hours' => 1,
             'estimated_start_date' => $data['estimated_start_date'],
             'due_date' => $data['due_date'],
-            'complexity' => $data['complexity'],
-            'estimated_cost' => $data['estimated_cost'] ?? null,
-            'estimated_output' => $data['estimated_output'],
-            'output_unit' => $data['output_unit'] ?? null,
+            'complexity' => ComplexityLevel::Medium->value,
+            'estimated_output' => 100, // Paten 100%
+            'output_unit' => '%',
             'priority' => $data['priority'],
-            'status' => $data['status'] ?? TaskStatus::NotStarted->value,
+            'status' => TaskStatus::NotStarted->value,
         ]);
 
-        if ($request->hasFile('attachments')) {
-            $this->attachmentService->storeFiles($task, $request->file('attachments'), $request->user()->id);
-        }
-
-        if ($request->filled('external_url')) {
-            $this->attachmentService->storeUrl(
-                $task,
-                $request->string('external_url')->toString(),
-                $request->input('external_url_title'),
-                $request->user()->id
-            );
-        }
-
-        $this->auditLogService->record('created', $task, null, $task->only(['code', 'title', 'estimated_hours', 'due_date', 'status']));
-
-        if ($task->assigned_to !== $request->user()->id) {
-            $assignee = User::find($task->assigned_to);
-            $assignee?->notify(new TaskAssignedNotification($task, $request->user()->name));
-        }
+        $this->auditLogService->record('created', $task, null, $task->only(['code', 'department', 'title', 'due_date']));
+        $this->deadlineReminderService->sendDueReminders();
 
         return redirect()->route('tasks.show', $task)
-            ->with('success', "Tugas {$task->code} berhasil dibuat.");
+            ->with('success', "Tugas {$task->code} berhasil ditambahkan (Target paten 100%).");
     }
 
     public function show(Task $task): View
     {
-        $this->authorize('view', $task);
-
         $task->load([
-            'target.workPeriod',
-            'parentTask',
-            'subtasks.assignee',
-            'category',
+            'pic.unit',
             'assignee.unit',
-            'assignee.supervisor',
             'creator',
             'workLogs.user',
-            'workLogs.attachments',
-            'reviews.reviewer',
-            'attachments.uploader',
+            'dueDateHistories.changer',
         ]);
 
         return view('tasks.show', [
@@ -199,119 +158,116 @@ class TaskController extends Controller
         ]);
     }
 
-    public function edit(Request $request, Task $task): View
+    public function edit(Task $task): View
     {
-        $this->authorize('update', $task);
-
-        $user = $request->user();
-        $assigneesQuery = User::where('is_active', true)->orderBy('name');
-        if ($user->isStaff()) {
-            $assigneesQuery->where('id', $user->id);
-        } elseif ($user->isSupervisor()) {
-            $assigneesQuery->whereIn('id', $user->visibleUserIds() ?? []);
-        }
-
         return view('tasks.edit', [
             'task' => $task,
-            'targets' => Target::visibleTo($user)->orderByDesc('id')->get(),
-            'parentTasks' => Task::visibleTo($user)->whereNull('parent_task_id')->where('id', '!=', $task->id)->orderByDesc('id')->get(),
-            'categories' => WorkCategory::active()->orderBy('name')->get(),
-            'assignees' => $assigneesQuery->get(),
-            'complexities' => ComplexityLevel::options(),
+            'department' => $task->department,
+            'pics' => $this->picsForDepartment($task->department),
             'priorities' => PriorityLevel::options(),
-            'statuses' => TaskStatus::options(),
         ]);
+    }
+
+    private function picsForDepartment(?string $department)
+    {
+        $query = Pic::active()->with('unit')->orderBy('name');
+
+        if ($department === 'it') {
+            $query->whereHas('unit', fn ($q) => $q->where('code', 'IT-SIMRS')->orWhere('name', 'like', '%IT%'));
+        } elseif ($department === 'rm') {
+            $query->whereHas('unit', fn ($q) => $q->where('code', 'RM')->orWhere('name', 'like', '%Rekam Medis%'));
+        }
+
+        return $query->get();
     }
 
     public function update(StoreTaskRequest $request, Task $task): RedirectResponse
     {
-        $this->authorize('update', $task);
-
-        $old = $task->only(['title', 'estimated_hours', 'due_date', 'status', 'priority']);
+        $old = $task->only(['title', 'due_date', 'status', 'priority', 'pic_id']);
+        $oldDueDate = $task->due_date?->format('Y-m-d');
         $data = $request->validated();
-        $isIncidental = $request->boolean('is_incidental');
 
-        if ($request->user()->isStaff()) {
-            $data['assigned_to'] = $task->assigned_to;
-        }
+        $dept = in_array($data['department'] ?? '', ['it', 'rm'], true) ? $data['department'] : $task->department;
+        $newDueDate = $data['due_date'];
+        $dueDateChanged = $oldDueDate !== null && $oldDueDate !== $newDueDate;
 
         $task->update([
-            'target_id' => $isIncidental ? null : ($data['target_id'] ?? null),
-            'parent_task_id' => $data['parent_task_id'] ?? null,
-            'work_category_id' => $data['work_category_id'],
-            'assigned_to' => $data['assigned_to'],
+            'department' => $dept,
+            'pic_id' => $data['pic_id'] ?? $task->pic_id,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
-            'is_incidental' => $isIncidental,
-            'estimated_hours' => $data['estimated_hours'],
             'estimated_start_date' => $data['estimated_start_date'],
-            'due_date' => $data['due_date'],
-            'complexity' => $data['complexity'],
-            'estimated_cost' => $data['estimated_cost'] ?? null,
-            'estimated_output' => $data['estimated_output'],
-            'output_unit' => $data['output_unit'] ?? null,
+            'due_date' => $newDueDate,
+            'estimated_output' => 100,
             'priority' => $data['priority'],
-            'status' => $data['status'] ?? $task->status->value,
+            'reminded_h2_at' => $dueDateChanged ? null : $task->reminded_h2_at,
+            'reminded_h1_at' => $dueDateChanged ? null : $task->reminded_h1_at,
         ]);
 
-        if ($request->hasFile('attachments')) {
-            $this->attachmentService->storeFiles($task, $request->file('attachments'), $request->user()->id);
-        }
-
-        if ($request->filled('external_url')) {
-            $this->attachmentService->storeUrl(
-                $task,
-                $request->string('external_url')->toString(),
-                $request->input('external_url_title'),
-                $request->user()->id
-            );
+        if ($dueDateChanged) {
+            TaskDueDateHistory::create([
+                'task_id' => $task->id,
+                'old_due_date' => $oldDueDate,
+                'new_due_date' => $newDueDate,
+                'reason' => $data['due_date_change_reason'] ?? 'Perubahan tanggal target melalui edit tugas',
+                'changed_by' => $request->user()->id,
+                'created_at' => now(),
+            ]);
         }
 
         $this->progressService->recalculateTask($task);
-        $this->auditLogService->record('updated', $task, $old, $task->only(['title', 'estimated_hours', 'due_date', 'status', 'priority']));
+        $this->auditLogService->record('updated', $task, $old, $task->only(['title', 'due_date', 'status', 'priority', 'pic_id']));
+        $this->deadlineReminderService->sendDueReminders();
 
         return redirect()->route('tasks.show', $task)
             ->with('success', "Tugas {$task->code} berhasil diperbarui.");
     }
 
+    public function updateDueDate(Request $request, Task $task): RedirectResponse
+    {
+        $data = $request->validate([
+            'new_due_date' => ['required', 'date', 'after_or_equal:' . ($task->estimated_start_date?->format('Y-m-d') ?? '2000-01-01')],
+            'reason' => ['required', 'string', 'max:500'],
+        ], [
+            'new_due_date.required' => 'Tanggal target baru wajib diisi.',
+            'reason.required' => 'Alasan perubahan tanggal target wajib diisi.',
+        ]);
+
+        $oldDueDate = $task->due_date?->format('Y-m-d');
+        if ($oldDueDate === $data['new_due_date']) {
+            return back()->with('error', 'Tanggal target baru sama dengan tanggal target saat ini.');
+        }
+
+        TaskDueDateHistory::create([
+            'task_id' => $task->id,
+            'old_due_date' => $oldDueDate,
+            'new_due_date' => $data['new_due_date'],
+            'reason' => $data['reason'],
+            'changed_by' => $request->user()->id,
+            'created_at' => now(),
+        ]);
+
+        $task->update([
+            'due_date' => $data['new_due_date'],
+            'reminded_h2_at' => null,
+            'reminded_h1_at' => null,
+        ]);
+
+        $this->deadlineReminderService->sendDueReminders();
+
+        return redirect()->route('tasks.show', $task)
+            ->with('success', 'Tanggal target berhasil diperbarui dan tercatat dalam riwayat perubahan.');
+    }
+
     public function destroy(Task $task): RedirectResponse
     {
-        $this->authorize('delete', $task);
-
-        $target = $task->target;
+        $dept = $task->department;
         $old = $task->only(['code', 'title']);
         $task->delete();
 
-        if ($target !== null) {
-            $this->progressService->recalculateTarget($target);
-        }
-
         $this->auditLogService->record('deleted', $task, $old, null);
 
-        return redirect()->route('tasks.index')
+        return redirect()->route($dept === 'rm' ? 'tasks.rm' : 'tasks.it')
             ->with('success', 'Tugas berhasil dihapus.');
-    }
-
-    public function submitReview(Request $request, Task $task): RedirectResponse
-    {
-        $this->authorize('submitReview', $task);
-
-        $oldStatus = $task->status->value;
-        $this->progressService->recalculateTask($task, TaskStatus::PendingReview);
-
-        $this->auditLogService->record('status_changed', $task, ['status' => $oldStatus], ['status' => TaskStatus::PendingReview->value]);
-
-        // Notify supervisor (or admins if no supervisor)
-        $assignee = $task->assignee;
-        if ($assignee?->supervisor !== null) {
-            $assignee->supervisor->notify(new TaskSubmittedForReviewNotification($task, $request->user()->name));
-        } else {
-            User::where('role', 'admin')->each(
-                fn (User $admin) => $admin->notify(new TaskSubmittedForReviewNotification($task, $request->user()->name))
-            );
-        }
-
-        return redirect()->route('tasks.show', $task)
-            ->with('success', 'Tugas berhasil diajukan untuk verifikasi atasan.');
     }
 }

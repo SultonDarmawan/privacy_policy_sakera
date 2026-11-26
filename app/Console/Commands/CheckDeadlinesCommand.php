@@ -4,41 +4,25 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Enums\TaskStatus;
-use App\Models\Task;
-use App\Notifications\DeadlineReminderNotification;
+use App\Services\LogbookReminderService;
+use App\Services\TaskDeadlineReminderService;
 use Illuminate\Console\Command;
 
 class CheckDeadlinesCommand extends Command
 {
     protected $signature = 'app:check-deadlines';
 
-    protected $description = 'Periksa tugas mendekati tenggat (H-1) dan melewati tenggat (overdue) lalu kirim notifikasi';
+    protected $description = 'Kirim notifikasi & WA otomatis untuk tugas H-2/H-1 dan acara logbook H-1';
 
-    public function handle(): int
-    {
-        $today = now()->startOfDay();
-        $tomorrow = now()->addDay()->startOfDay();
+    public function handle(
+        TaskDeadlineReminderService $taskReminder,
+        LogbookReminderService $logbookReminder,
+    ): int {
+        $taskResult = $taskReminder->sendDueReminders();
+        $logbookSent = $logbookReminder->sendDueReminders();
 
-        $tasks = Task::query()
-            ->with('assignee')
-            ->whereNotIn('status', [TaskStatus::Completed->value, TaskStatus::Rejected->value])
-            ->whereDate('due_date', '<=', $tomorrow)
-            ->get();
-
-        $sent = 0;
-
-        foreach ($tasks as $task) {
-            if ($task->assignee === null) {
-                continue;
-            }
-
-            $isOverdue = $task->due_date->lt($today);
-            $task->assignee->notify(new DeadlineReminderNotification($task, $isOverdue));
-            $sent++;
-        }
-
-        $this->info("Berhasil mengirim {$sent} notifikasi pengingat tenggat.");
+        $this->info("Pengingat Tugas dikirim: H-2 = {$taskResult['h2']}, H-1 = {$taskResult['h1']}.");
+        $this->info("Pengingat Logbook Acara H-1 dikirim: {$logbookSent}.");
 
         return self::SUCCESS;
     }

@@ -22,28 +22,26 @@ class StoreTaskRequest extends FormRequest
      */
     public function rules(): array
     {
-        $isIncidental = $this->boolean('is_incidental');
-
         return [
+            'department' => ['nullable', Rule::in(['it', 'rm'])],
             'title' => ['required', 'string', 'max:200'],
             'description' => ['nullable', 'string'],
             'is_incidental' => ['nullable', 'boolean'],
-            'target_id' => [$isIncidental ? 'nullable' : 'nullable', 'exists:targets,id'],
+            'target_id' => ['nullable', 'exists:targets,id'],
             'parent_task_id' => ['nullable', 'exists:tasks,id'],
-            'work_category_id' => ['required', 'exists:work_categories,id'],
-            'assigned_to' => ['required', 'exists:users,id'],
-            'estimated_hours' => ['required', 'numeric', 'min:0.25', 'max:2000'],
+            'work_category_id' => ['nullable', 'exists:work_categories,id'],
+            'pic_id' => ['nullable', 'exists:pics,id'],
+            'assigned_to' => ['nullable', 'exists:users,id'],
+            'estimated_hours' => ['nullable', 'numeric', 'min:0.25', 'max:2000'],
             'estimated_start_date' => ['required', 'date'],
             'due_date' => ['required', 'date', 'after_or_equal:estimated_start_date'],
-            'complexity' => ['required', Rule::enum(ComplexityLevel::class)],
+            'due_date_change_reason' => ['nullable', 'string', 'max:500'],
+            'complexity' => ['nullable', Rule::enum(ComplexityLevel::class)],
             'estimated_cost' => ['nullable', 'numeric', 'min:0'],
-            'estimated_output' => ['required', 'numeric', 'min:0.01'],
+            'estimated_output' => ['nullable', 'integer', 'min:1'],
             'output_unit' => ['nullable', 'string', 'max:60'],
             'priority' => ['required', Rule::enum(PriorityLevel::class)],
             'status' => ['nullable', Rule::enum(TaskStatus::class)],
-            'attachments.*' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx', 'max:5120'],
-            'external_url' => ['nullable', 'url', 'max:1000'],
-            'external_url_title' => ['nullable', 'string', 'max:200'],
         ];
     }
 
@@ -54,9 +52,7 @@ class StoreTaskRequest extends FormRequest
     {
         return [
             'title.required' => 'Judul tugas wajib diisi.',
-            'due_date.after_or_equal' => 'Tenggat waktu harus sama atau setelah tanggal mulai.',
-            'attachments.*.mimes' => 'Format file bukti dukung harus pdf, jpg, jpeg, png, doc, docx, xls, atau xlsx.',
-            'attachments.*.max' => 'Ukuran setiap file maksimal 5MB.',
+            'due_date.after_or_equal' => 'Tanggal target harus sama atau setelah tanggal mulai.',
         ];
     }
 }

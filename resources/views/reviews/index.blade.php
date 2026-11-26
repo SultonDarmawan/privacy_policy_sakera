@@ -19,7 +19,7 @@
                         <th class="px-4 py-3 text-left font-semibold">Pelaksana</th>
                         <th class="px-4 py-3 text-left font-semibold">Estimasi vs Aktual</th>
                         <th class="px-4 py-3 text-left font-semibold">Tenggat</th>
-                        <th class="px-4 py-3 text-left font-semibold">Bukti & Log</th>
+                        <th class="px-4 py-3 text-left font-semibold">Catatan Log</th>
                         <th class="px-4 py-3 text-right font-semibold">Aksi</th>
                     </tr>
                 </thead>
@@ -39,7 +39,7 @@
                             </td>
                             <td class="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">{{ $task->due_date?->format('d M Y') }}</td>
                             <td class="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                                {{ $task->workLogs->count() }} log &bull; {{ $task->attachments->count() }} lampiran
+                                {{ $task->workLogs->count() }} log aktivitas
                             </td>
                             <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                 <a href="{{ route('reviews.show', $task) }}" class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">

@@ -28,37 +28,12 @@
                     @foreach($task->workLogs as $log)
                         <div class="p-4 text-sm">
                             <div class="flex justify-between text-xs text-slate-500 mb-1">
-                                <span><strong>{{ $log->log_date?->format('d M Y') }}</strong> &bull; {{ $log->duration_hours }} jam</span>
+                                <span><strong>{{ $log->log_date?->format('d M Y') }}</strong> &bull; {{ $log->user?->name }}</span>
                                 <span>Output: +{{ (float) $log->output_achieved }}</span>
                             </div>
                             <p class="text-slate-700">{{ $log->activity_description }}</p>
-                            @if($log->attachments->isNotEmpty())
-                                <div class="mt-2 flex flex-wrap gap-2">
-                                    @foreach($log->attachments as $att)
-                                        <a href="{{ $att->url }}" target="_blank" class="px-2.5 py-1 rounded bg-slate-100 text-xs text-teal-700 hover:underline">&#128206; {{ $att->title }}</a>
-                                    @endforeach
-                                </div>
-                            @endif
                         </div>
                     @endforeach
-                </div>
-            </div>
-
-            {{-- Task Attachments --}}
-            <div class="bg-white rounded-xl border border-slate-200/80 p-5 shadow-sm">
-                <h3 class="text-sm font-bold text-slate-900 mb-3">Lampiran Bukti Dukung Tugas</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    @forelse($task->attachments as $att)
-                        <a href="{{ $att->url }}" target="_blank" class="p-3 rounded-lg border border-slate-200 hover:border-teal-500 flex items-center gap-3 text-xs">
-                            <span class="text-lg">{{ $att->isImage() ? '&#128444;' : ($att->isFile() ? '&#128196;' : '&#128279;') }}</span>
-                            <div class="truncate">
-                                <p class="font-semibold text-teal-700 truncate">{{ $att->title }}</p>
-                                <p class="text-slate-400">{{ $att->isFile() ? $att->formatted_size : 'Tautan Eksternal' }}</p>
-                            </div>
-                        </a>
-                    @empty
-                        <p class="text-xs text-slate-400">Tidak ada lampiran pada tugas ini.</p>
-                    @endforelse
                 </div>
             </div>
         </div>
